@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Realistic Full-body Dress-up</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Pretendard:wght@300;400;700&display=swap');
+        
+        body {
+            font-family: 'Pretendard', sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        .stage-canvas {
+            background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+            border-radius: 2.5rem;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+            position: relative;
+            width: 100%;
+            max-width: 480px;
+            height: 800px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .item-list-container {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(20px);
+            border-radius: 2rem;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .item-card {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 1.25rem;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            cursor: grab;
+        }
+
+        .item-card:hover {
+            border-color: #f472b6;
+            background: rgba(244, 114, 182, 0.1);
+            transform: translateY(-4px);
+        }
+
+        #drag-item-proxy {
+            position: fixed;
+            pointer-events: none;
+            z-index: 9999;
+            display: none;
+            width: 300px;
+            height: 600px;
+            filter: drop-shadow(0 20px 30px rgba(0,0,0,0.5));
+        }
+
+        input[type="range"] {
+            accent-color: #f472b6;
+        }
+
+        .tab-btn.active {
+            color: #f472b6;
+            border-bottom: 2px solid #f472b6;
+        }
+
+        .custom-scroll::-webkit-scrollbar { width: 5px; }
+        .custom-scroll::-webkit-scrollbar-track { background: transparent; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 10px; }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+    <div id="drag-item-proxy"></div>
+
+    <div class="max-w-7xl w-full grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
+        
+        <div class="lg:col-span-5 flex flex-col items-center gap-6">
+            <div class="stage-canvas overflow-hidden flex items-center justify-center">
+                <svg id="main-svg" viewBox="0 0 200 500" class="w-full h-full">
+                    <defs>
+                        <linearGradient id="skinBase" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#d4a373" />
+                            <stop offset="50%" style="stop-color:#ffdbac" />
+                            <stop offset="100%" style="stop-color:#d4a373" />
+                        </linearGradient>
+                        
+                        <filter id="bodyShadow">
+                            <feGaussianBlur in="SourceAlpha" stdDeviation="2" />
+                            <feOffset dx="0" dy="2" result="offsetblur" />
+                            <feComponentTransfer><feFuncA type="linear" slope="0.3"/></feComponentTransfer>
+                            <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+                        </filter>
+
+                        <!-- 얼굴을 자연스럽게 자르기 위한 클립패스 -->
+                        <clipPath id="faceClip">
+                            <ellipse cx="100" cy="55" rx="45" ry="55" />
+                        </clipPath>
+                    </defs>
+
+                    <ellipse cx="100" cy="485" rx="50" ry="10" fill="black" opacity="0.3" />
+
+                    <!-- 신체 레이어 (의상보다 아래) -->
+                    <g id="human-body-full" filter="url(#bodyShadow)">
+                        <path d="M85 85 Q100 80 115 85 L130 110 C150 125 155 145 155 170 L145 240 Q145 260 100 260 Q55 260 55 240 L45 170 C45 145 50 125 70 110 Z" fill="url(#skinBase)" />
+                        <path d="M50 135 C35 180 35 210 45 260" stroke="url(#skinBase)" stroke-width="14" stroke-linecap="round" fill="none" />
+                        <path d="M150 135 C165 180 165 210 155 260" stroke="url(#skinBase)" stroke-width="14" stroke-linecap="round" fill="none" />
+                        <path d="M68 260 L58 480" stroke="url(#skinBase)" stroke-width="20" stroke-linecap="round" fill="none" />
+                        <path d="M132 260 L142 480" stroke="url(#skinBase)" stroke-width="20" stroke-linecap="round" fill="none" />
+                        <path d="M88 75 L92 95 M112 75 L108 95" stroke="#b37a4a" stroke-width="0.8" opacity="0.4" />
+                    </g>
+
+                    <!-- 의상 레이어 -->
+                    <g id="slot-bottom"></g>
+                    <g id="slot-shoes"></g>
+                    <g id="slot-top"></g>
+
+                    <!-- 얼굴 레이어 -->
+                    <g id="face-transform-group">
+                        <image id="user-face" xlink:href="image.jpg" x="48" y="-15" width="105" height="130" preserveAspectRatio="xMidYMid slice" clip-path="url(#faceClip)" />
+                    </g>
+
+                    <g id="slot-acc"></g>
+                </svg>
+
+                <div id="drop-overlay" class="absolute inset-0 pointer-events-none border-4 border-pink-500/0 transition-all duration-300"></div>
+            </div>
+
+            <div class="item-list-container w-full p-6 space-y-4">
+                <h3 class="text-xs font-bold text-gray-400 uppercase tracking-widest">Face Calibration</h3>
+                <div class="grid grid-cols-2 gap-6">
+                    <div class="space-y-2">
+                        <div class="flex justify-between text-[10px] text-gray-500"><span>Scale</span><span id="val-scale">1.0</span></div>
+                        <input type="range" id="f-scale" min="0.5" max="1.5" step="0.01" value="1" oninput="updateFace()" class="w-full">
+                    </div>
+                    <div class="space-y-2">
+                        <div class="flex justify-between text-[10px] text-gray-500"><span>Y-Axis</span><span id="val-y">0</span></div>
+                        <input type="range" id="f-y" min="-50" max="50" step="1" value="0" oninput="updateFace()" class="w-full">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="lg:col-span-7 flex flex-col gap-6">
+            <div class="item-list-container p-8 h-[830px] flex flex-col">
+                <div class="flex items-center justify-between mb-10">
+                    <div>
+                        <h2 class="text-3xl font-bold tracking-tight">Full-body <span class="text-pink-500">Studio</span></h2>
+                        <p class="text-gray-400 text-sm mt-1">드래그하여 완벽한 전신 스타일을 완성하세요</p>
+                    </div>
+                    <button onclick="downloadLook()" class="px-8 py-3 bg-pink-600 rounded-full text-sm font-bold shadow-xl shadow-pink-900/40 hover:bg-pink-500 transition active:scale-95">결과 저장</button>
+                </div>
+
+                <div class="flex gap-10 mb-8 border-b border-white/5">
+                    <button onclick="setTab('top')" id="tab-top" class="tab-btn pb-4 font-bold active">Tops</button>
+                    <button onclick="setTab('bottom')" id="tab-bottom" class="tab-btn pb-4 font-bold text-gray-500">Bottoms</button>
+                    <button onclick="setTab('shoes')" id="tab-shoes" class="tab-btn pb-4 font-bold text-gray-500">Shoes</button>
+                    <button onclick="setTab('acc')" id="tab-acc" class="tab-btn pb-4 font-bold text-gray-500">Acc</button>
+                </div>
+
+                <div id="grid-container" class="grid grid-cols-2 md:grid-cols-3 gap-6 overflow-y-auto pr-4 custom-scroll flex-grow">
+                </div>
+                
+                <div class="mt-6 flex justify-end">
+                    <button onclick="clearAll()" class="text-xs text-gray-500 hover:text-white transition flex items-center gap-1">
+                        <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M4 4l16 16m0-16L4 40"></path></svg>
+                        의상 초기화
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const items = {
+            top: [
+                { id: 't1', name: '리본 원피스', color: '#ff69b4', path: '<path d="M85 85 Q100 75 115 85 L155 150 L165 350 L35 350 L45 150 Z" fill="VAR_COLOR"/><path d="M85 85 L100 110 L115 85" fill="white" opacity="0.8"/><circle cx="100" cy="120" r="5" fill="#ffb7d5"/>' },
+                { id: 't2', name: '오프숄더 블라우스', color: '#fff', path: '<path d="M60 115 Q100 100 140 115 L150 150 L150 250 L50 250 L50 150 Z" fill="VAR_COLOR" stroke="#eee"/><path d="M60 115 Q100 125 140 115" stroke="#ddd" fill="none"/>' },
+                { id: 't3', name: '플로럴 탑', color: '#fef3c7', path: '<path d="M85 85 L115 85 L150 130 L150 240 L50 240 L50 130 Z" fill="VAR_COLOR"/><circle cx="80" cy="150" r="3" fill="#fbbf24"/><circle cx="120" cy="180" r="3" fill="#fbbf24"/><circle cx="90" cy="210" r="3" fill="#fbbf24"/>' },
+                { id: 't4', name: '트위드 자켓', color: '#4c1d95', path: '<path d="M85 85 L115 85 L155 130 L155 260 L45 260 L45 130 Z" fill="VAR_COLOR"/><path d="M85 85 L100 150 L115 85" stroke="#7c3aed" stroke-width="2" fill="none"/><rect x="80" y="200" width="40" height="2" fill="#7c3aed" opacity="0.5"/>' }
+            ],
+            bottom: [
+                { id: 'b1', name: '플리츠 스커트', color: '#fdf2f8', path: '<path d="M63 250 L137 250 L165 480 L35 480 Z" fill="VAR_COLOR" stroke="#fbcfe8"/><line x1="100" y1="250" x2="100" y2="480" stroke="#fbcfe8"/><line x1="80" y1="250" x2="60" y2="480" stroke="#fbcfe8"/><line x1="120" y1="250" x2="140" y2="480" stroke="#fbcfe8"/>' },
+                { id: 'b2', name: '화이트 스키니', color: '#fff', path: '<path d="M65 250 L135 250 L142 480 L112 480 L112 320 L88 320 L88 480 L58 480 Z" fill="VAR_COLOR" stroke="#eee" />' },
+                { id: 'b3', name: '머메이드 스커트', color: '#111', path: '<path d="M65 250 L135 250 L130 400 Q100 420 70 400 L65 250 M130 400 L160 480 Q100 500 40 480 L70 400" fill="VAR_COLOR" />' },
+                { id: 'b4', name: '데님 쇼츠', color: '#60a5fa', path: '<path d="M65 250 L135 250 L140 310 L105 310 L105 280 L95 280 L95 310 L60 310 Z" fill="VAR_COLOR" />' }
+            ],
+            shoes: [
+                { id: 's1', name: '스트랩 힐', color: '#ff4d4d', path: '<path d="M42 475 L68 475 L68 495 L58 500 L42 495 Z M132 475 L158 475 L158 495 L148 500 L132 495 Z" fill="VAR_COLOR"/><path d="M42 480 L68 480 M132 480 L158 480" stroke="#fff" stroke-width="1"/>' },
+                { id: 's2', name: '메리제인 슈즈', color: '#111', path: '<path d="M40 480 L70 480 L72 498 L38 498 Z M130 480 L160 480 L162 498 L128 498 Z" fill="VAR_COLOR"/><rect x="45" y="482" width="20" height="2" fill="#333"/>' },
+                { id: 's3', name: '롱 부츠', color: '#4b2c20', path: '<path d="M50 350 L75 350 L80 495 L45 495 Z M125 350 L150 350 L155 495 L120 495 Z" fill="VAR_COLOR"/>' }
+            ],
+            acc: [
+                { id: 'a1', name: '진주 목걸이', color: '#fff', path: '<path d="M85 110 Q100 125 115 110" fill="none" stroke="#eee" stroke-width="3" stroke-dasharray="2,2"/>' },
+                { id: 'a2', name: '핑크 베레모', color: '#f472b6', path: '<ellipse cx="105" cy="40" rx="45" ry="15" fill="VAR_COLOR" transform="rotate(-10, 105, 40)"/>' },
+                { id: 'a3', name: '디올 스타일 백', color: '#000', path: '<rect x="135" y="240" width="35" height="25" rx="3" fill="VAR_COLOR"/><path d="M140 240 Q152 225 165 240" stroke="#333" stroke-width="2" fill="none"/>' }
+            ]
+        };
+
+        let currentCategory = 'top';
+        const dragProxy = document.getElementById('drag-item-proxy');
+        const stage = document.querySelector('.stage-canvas');
+        const grid = document.getElementById('grid-container');
+        const faceGroup = document.getElementById('face-transform-group');
+
+        window.onload = () => renderItems();
+
+        function setTab(cat) {
+            currentCategory = cat;
+            document.querySelectorAll('.tab-btn').forEach(b => {
+                b.classList.remove('active', 'text-pink-500');
+                b.classList.add('text-gray-500');
+            });
+            document.getElementById(`tab-${cat}`).classList.add('active', 'text-pink-500');
+            renderItems();
+        }
+
+        function renderItems() {
+            grid.innerHTML = '';
+            items[currentCategory].forEach(item => {
+                const card = document.createElement('div');
+                card.className = 'item-card p-4 flex flex-col items-center gap-4';
+                card.innerHTML = `
+                    <svg viewBox="0 0 200 500" class="w-full h-52 pointer-events-none">
+                        ${item.path.replace(/VAR_COLOR/g, item.color)}
+                    </svg>
+                    <span class="text-[11px] font-bold text-gray-400 text-center uppercase tracking-tighter">${item.name}</span>
+                `;
+                card.onmousedown = (e) => startDrag(e, item);
+                card.ontouchstart = (e) => startDrag(e, item);
+                grid.appendChild(card);
+            });
+        }
+
+        function startDrag(e, item) {
+            const isTouch = e.type.startsWith('touch');
+            const clientX = isTouch ? e.touches[0].clientX : e.clientX;
+            const clientY = isTouch ? e.touches[0].clientY : e.clientY;
+
+            dragProxy.style.display = 'block';
+            dragProxy.innerHTML = `<svg viewBox="0 0 200 500" class="w-full h-full">${item.path.replace(/VAR_COLOR/g, item.color)}</svg>`;
+
+            const move = (ev) => {
+                const cx = ev.type.startsWith('touch') ? ev.touches[0].clientX : ev.clientX;
+                const cy = ev.type.startsWith('touch') ? ev.touches[0].clientY : ev.clientY;
+                dragProxy.style.left = (cx - 150) + 'px';
+                dragProxy.style.top = (cy - 300) + 'px';
+                
+                const rect = stage.getBoundingClientRect();
+                document.getElementById('drop-overlay').style.borderColor = (cx >= rect.left && cx <= rect.right && cy >= rect.top && cy <= rect.bottom) ? 'rgba(244, 114, 182, 0.4)' : 'transparent';
+            };
+
+            const end = (ev) => {
+                const cx = ev.type.startsWith('touch') ? ev.changedTouches[0].clientX : ev.clientX;
+                const cy = ev.type.startsWith('touch') ? ev.changedTouches[0].clientY : ev.clientY;
+                dragProxy.style.display = 'none';
+                document.getElementById('drop-overlay').style.borderColor = 'transparent';
+                handleDrop(cx, cy, item);
+                window.removeEventListener('mousemove', move);
+                window.removeEventListener('mouseup', end);
+                window.removeEventListener('touchmove', move);
+                window.removeEventListener('touchend', end);
+            };
+
+            move(e);
+            window.addEventListener('mousemove', move);
+            window.addEventListener('mouseup', end);
+            window.addEventListener('touchmove', move, { passive: false });
+            window.addEventListener('touchend', end);
+        }
+
+        function handleDrop(x, y, item) {
+            const rect = stage.getBoundingClientRect();
+            if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+                const slot = document.getElementById(`slot-${currentCategory}`);
+                slot.innerHTML = item.path.replace(/VAR_COLOR/g, item.color);
+                slot.style.animation = 'none';
+                setTimeout(() => slot.style.animation = 'bounce 0.4s ease', 10);
+            }
+        }
+
+        function updateFace() {
+            const scale = document.getElementById('f-scale').value;
+            const y = document.getElementById('f-y').value;
+            document.getElementById('val-scale').innerText = scale;
+            document.getElementById('val-y').innerText = y;
+            
+            faceGroup.setAttribute('transform', `translate(0, ${y}) scale(${scale})`);
+            faceGroup.style.transformOrigin = '100px 50px';
+        }
+
+        function clearAll() {
+            ['top', 'bottom', 'shoes', 'acc'].forEach(cat => document.getElementById(`slot-${cat}`).innerHTML = '');
+        }
+
+        function downloadLook() {
+            const svg = document.getElementById('main-svg');
+            const svgData = new XMLSerializer().serializeToString(svg);
+            const canvas = document.createElement('canvas');
+            canvas.width = 1000;
+            canvas.height = 2500;
+            const ctx = canvas.getContext('2d');
+            const img = new Image();
+            const svgBlob = new Blob([svgData], {type: 'image/svg+xml;charset=utf-8'});
+            const url = URL.createObjectURL(svgBlob);
+            img.onload = () => {
+                ctx.fillStyle = "#0f172a";
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(img, 0, 0, 1000, 2500);
+                const png = canvas.toDataURL("image/png");
+                const link = document.createElement("a");
+                link.href = png; link.download = "fullbody_style.png"; link.click();
+                URL.revokeObjectURL(url);
+            };
+            img.src = url;
+        }
+    </script>
+</body>
+</html>
